@@ -52,3 +52,31 @@ jobs:
           name: cortex-windows-x86_64
           path: target/release/cortex.exe
           if-no-files-found: error
+
+  extension:
+    name: Extension (typecheck, test, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test
+        run: npm test
+      - name: Build extension
+        run: npm run build
+      - name: Upload extension (Chrome MV3)
+        uses: actions/upload-artifact@v4
+        with:
+          name: cortex-extension-chrome-mv3
+          path: extension/.output/chrome-mv3
+          if-no-files-found: error

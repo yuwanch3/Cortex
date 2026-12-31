@@ -1,0 +1,10 @@
+{
+  "extends": "./.wxt/tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "types": ["chrome", "vitest/globals"]
+  },
+  "include": ["entrypoints", "src", "tests", "wxt.config.ts", ".wxt/**/*"]
+}

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cortex</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Cortex</h1>
+        <p class="subtitle">Brankas konteks lokal untuk AI</p>
+      </header>
+
+      <section>
+        <h2>1. Pairing extension</h2>
+        <p class="hint">
+          Jalankan perintah ini di terminal supaya daemon mengenali extension ini:
+        </p>
+        <div class="row">
+          <code id="pair-command" class="mono grow">cortex pair …</code>
+          <button id="copy-pair" type="button">Salin</button>
+        </div>
+        <p class="hint">ID extension: <code id="extension-id" class="mono">…</code></p>
+      </section>
+
+      <section>
+        <h2>2. Token dan port daemon</h2>
+        <label>
+          Token
+          <input
+            id="token"
+            type="password"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Tempel token dari config.toml"
+          />
+        </label>
+        <p id="token-state" class="hint"></p>
+        <label>
+          Port daemon
+          <input id="port" type="number" min="1" max="65535" step="1" />
+        </label>
+        <div class="row">
+          <button id="save-settings" type="button" class="primary">Simpan</button>
+          <button id="test-connection" type="button">Tes koneksi</button>
+        </div>
+        <p id="settings-status" class="status" role="status"></p>
+      </section>
+
+      <section>
+        <h2>3. Scope Vault</h2>
+        <p class="hint">
+          Tulis id dokumen yang boleh dibaca AI, dipisah koma atau baris baru (lihat
+          <code>cortex list</code>). AI tidak bisa membaca dokumen di luar daftar ini.
+        </p>
+        <textarea id="scope" rows="3" spellcheck="false" placeholder="stack-react, snapback"></textarea>
+        <p id="tab-state" class="hint"></p>
+        <p id="scope-status" class="status" role="status"></p>
+        <div class="row">
+          <button id="activate" type="button" class="primary">Aktifkan Vault</button>
+          <button id="deactivate" type="button">Nonaktifkan</button>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

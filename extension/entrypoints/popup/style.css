@@ -1,0 +1,159 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 13px;
+  color: #1c1917;
+  background: #fafaf9;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  width: 360px;
+  margin: 0;
+}
+
+main {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+header h1 {
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: 0.01em;
+}
+
+.subtitle {
+  margin: 2px 0 0;
+  color: #57534e;
+  font-size: 12px;
+}
+
+section {
+  border: 1px solid #e7e5e4;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #ffffff;
+}
+
+h2 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.hint {
+  margin: 4px 0;
+  color: #57534e;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.mono {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.grow {
+  flex: 1;
+  padding: 5px 7px;
+  border: 1px solid #e7e5e4;
+  border-radius: 5px;
+  background: #f5f5f4;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+input,
+textarea {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid #a8a29e;
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 400;
+  background: #ffffff;
+  color: inherit;
+}
+
+textarea {
+  resize: vertical;
+  min-height: 62px;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 12px;
+}
+
+input:focus,
+textarea:focus {
+  outline: 2px solid #d97706;
+  outline-offset: 1px;
+  border-color: #d97706;
+}
+
+button {
+  padding: 6px 11px;
+  border: 1px solid #a8a29e;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #1c1917;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+button:hover:not(:disabled) {
+  background: #f5f5f4;
+}
+
+button.primary {
+  border-color: #b45309;
+  background: #d97706;
+  color: #ffffff;
+}
+
+button.primary:hover:not(:disabled) {
+  background: #b45309;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.status {
+  margin: 8px 0 0;
+  min-height: 1.2em;
+  font-size: 12px;
+  color: #44403c;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.status.error {
+  color: #b91c1c;
+}
+
+.status.ok {
+  color: #166534;
+}

@@ -1,0 +1,22 @@
+{
+  "name": "cortex-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Extension browser untuk Cortex (Tahap 3: adapter Claude)",
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "zip": "wxt zip",
+    "postinstall": "wxt prepare",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "jsdom": "^29.1.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "wxt": "^0.21.5"
+  }
+}
