@@ -208,7 +208,8 @@ Aturan loop:
 
 - Hanya berjalan setelah **Aktifkan Vault** di tab tersebut. Balasan AI yang sudah ada sebelum aktivasi diabaikan sampai muncul giliran balasan baru.
 - Hanya membaca balasan AI terakhir setelah AI selesai menghasilkan (`!isGenerating()`) dan teksnya stabil 800 ms.
-- Blok perintah adalah blok kode yang isinya tepat satu objek JSON dengan `command` string. Blok lain diabaikan. Jika ada lebih dari satu perintah dalam satu balasan, tidak ada yang dijalankan dan extension mengirim error `[CORTEX RESULT: parser, error]`.
+- Blok perintah adalah blok kode yang isinya tepat satu objek JSON dengan `command` string. Instruksi awal memuat contoh persis ketiga perintah (`{"command":"search_vault","query":"..."}`, `{"command":"read_context","id":"..."}`, `{"command":"save_memory","title":"...","content":"...","project":"..."}`). Jika ada lebih dari satu perintah dalam satu balasan, tidak ada yang dijalankan dan extension mengirim error `[CORTEX RESULT: parser, error]`.
+- Blok berlabel `cortex` yang bukan perintah valid, JSON dengan `command` bukan string, atau JSON yang memakai nama perintah (`search_vault`, `read_context`, `save_memory`) sebagai key di level atas tidak dieksekusi; extension mengirim `[CORTEX RESULT: parser, error]` berisi format yang benar dan contoh ketiga perintah. Blok lain yang tidak berlabel `cortex` diabaikan. Jika ada satu perintah valid sekaligus blok rusak, tidak ada yang dijalankan dan error format dikirim.
 - Perintah hanya `search_vault`, `read_context`, dan `save_memory`; parameter divalidasi di extension dan daemon. Error dari parser atau daemon dikirim balik ke chat sebagai `[CORTEX RESULT: <cmd>, error]` satu baris.
 - Satu perintah dijalankan sekali per percakapan + giliran + isi. Maksimal 5 perintah berturut-turut per pesan pengguna; perintah berikutnya dijawab error batas tanpa dieksekusi sampai pengguna mengirim pesan baru.
 - **Stop** membatalkan hasil operasi yang masih berjalan; hasil yang terlambat tidak diketik ke chat.
@@ -217,7 +218,7 @@ Aturan loop:
 
 ### Adapter Claude dan batasan
 
-Selector diambil dari HTML asli `claude.ai` (`docs/claude-selesai.html`, `docs/claude-menjawab.html`) dan diuji ulang di `extension/tests/claude.test.ts` dengan fixture jsdom. Atribut yang dipakai antara lain `data-testid` untuk editor (`chat-input`), tombol kirim (`chat-input-send`), tombol stop (`chat-input-stop`), pesan pengguna (`user-message`), pesan AI (`assistant-message`), `data-turn-key`, `data-reply-words`, `data-is-streaming`, serta blok kode `pre > code`.
+Selector diambil dari HTML asli `claude.ai` (`docs/claude-selesai.html`, `docs/claude-menjawab.html`) dan diuji ulang di `extension/tests/claude.test.ts` dengan fixture jsdom. Atribut yang dipakai antara lain `data-testid` untuk editor (`chat-input`), tombol kirim (`chat-input-send`), tombol stop (`chat-input-stop`), pesan pengguna (`user-message`), pesan AI (`assistant-message`), `data-turn-key`, `data-reply-words`, `data-is-streaming`, serta blok kode `pre > code`. Label blok kode diambil dari `[role="group"] [data-chrome]`, lalu fallback class `language-*`, lalu `aria-label` berbentuk `"<label> code"`.
 
 Teks diketik dengan memilih seluruh isi editor lalu `document.execCommand('insertText')` (fallback event `paste` `text/plain`), dan tombol kirim ditunggu sampai aktif sebelum diklik. Tampilan situs AI bisa berubah kapan saja; jika Claude mengubah DOM-nya, adapter perlu diperbarui dan diverifikasi ulang di halaman asli.
 

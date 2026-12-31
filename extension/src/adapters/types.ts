@@ -1,10 +1,17 @@
+export interface AssistantBlock {
+  /** Label bahasa blok kode (mis. "cortex", "json"); string kosong bila tidak ada. */
+  label: string;
+  /** Teks utuh isi blok kode. */
+  text: string;
+}
+
 export interface AssistantMessage {
   /** Identitas stabil giliran balasan AI ini (misalnya id elemen/urutan giliran). */
   key: string;
   /** Teks utuh balasan untuk deteksi perubahan dan debounce. */
   text: string;
-  /** Teks utuh setiap blok kode pada balasan, sesuai urutan DOM. */
-  blocks: string[];
+  /** Setiap blok kode pada balasan beserta labelnya, sesuai urutan DOM. */
+  blocks: AssistantBlock[];
 }
 
 /**

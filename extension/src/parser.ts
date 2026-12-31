@@ -1,4 +1,6 @@
+import type { AssistantBlock } from './adapters/types';
 import {
+  COMMAND_FORMAT_MESSAGE,
   isCommandName,
   MULTIPLE_COMMANDS_MESSAGE,
   singleLine,
@@ -12,29 +14,52 @@ export type ParseResult =
   | { kind: 'error'; message: string };
 
 type BlockCheck =
-  | { kind: 'not-command' }
+  | { kind: 'ignore' }
+  | { kind: 'malformed' }
   | { kind: 'candidate'; name: string; value: Record<string, unknown> };
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /**
- * Memeriksa satu blok kode. Blok hanya dianggap kandidat perintah jika isinya
- * tepat satu objek JSON dengan field `command` berupa string. Blok lain
- * (bukan JSON, array, atau JSON tanpa `command`) diabaikan tanpa menebak.
+ * Memeriksa satu blok kode.
+ * - Objek JSON dengan field `command` string → kandidat perintah.
+ * - Blok berlabel `cortex` yang bukan kandidat, JSON dengan field `command`
+ *   bertipe lain, atau JSON yang memakai nama perintah sebagai key → malformed.
+ * - Blok lain diabaikan tanpa menebak.
  */
-export function inspectBlock(block: string): BlockCheck {
-  const trimmed = block.trim();
-  if (!trimmed.startsWith('{')) return { kind: 'not-command' };
+export function inspectBlock(block: AssistantBlock): BlockCheck {
+  const text = block.text.trim();
+  const cortexLabel = block.label.trim().toLowerCase() === 'cortex';
+
+  if (!text.startsWith('{')) {
+    return cortexLabel ? { kind: 'malformed' } : { kind: 'ignore' };
+  }
+
   let parsed: unknown;
   try {
-    parsed = JSON.parse(trimmed);
+    parsed = JSON.parse(text);
   } catch {
-    return { kind: 'not-command' };
+    return cortexLabel ? { kind: 'malformed' } : { kind: 'ignore' };
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    return { kind: 'not-command' };
+  if (!isPlainObject(parsed)) {
+    return cortexLabel ? { kind: 'malformed' } : { kind: 'ignore' };
   }
-  const value = parsed as Record<string, unknown>;
-  if (typeof value.command !== 'string') return { kind: 'not-command' };
-  return { kind: 'candidate', name: value.command, value };
+
+  if (typeof parsed.command === 'string') {
+    return { kind: 'candidate', name: parsed.command, value: parsed };
+  }
+
+  const keys = Object.keys(parsed);
+  if (
+    keys.includes('command') ||
+    keys.some((key) => isCommandName(key)) ||
+    cortexLabel
+  ) {
+    return { kind: 'malformed' };
+  }
+  return { kind: 'ignore' };
 }
 
 function invalid(command: string, detail: string): ParseResult {
@@ -81,22 +106,31 @@ function buildCommand(name: string, value: Record<string, unknown>): ParseResult
 
 /**
  * Mengurai semua blok kode pada balasan AI terakhir.
- * - Tidak ada kandidat perintah → `none`.
+ * - Tidak ada kandidat dan tidak ada blok rusak → `none`.
  * - Lebih dari satu kandidat → error, tidak ada yang dijalankan.
+ * - Ada blok berlabel cortex / memakai nama perintah sebagai key yang bukan
+ *   kandidat → error format, tidak ada yang dijalankan.
  * - Satu kandidat valid → `command`; kandidat rusak → `error`.
  */
-export function parseCommandBlocks(blocks: readonly string[]): ParseResult {
-  const candidates = blocks
-    .map((block) => inspectBlock(block))
-    .filter((check): check is Extract<BlockCheck, { kind: 'candidate' }> => check.kind === 'candidate');
+export function parseCommandBlocks(blocks: readonly AssistantBlock[]): ParseResult {
+  const checks = blocks.map((block) => inspectBlock(block));
+  const candidates = checks.filter(
+    (check): check is Extract<BlockCheck, { kind: 'candidate' }> =>
+      check.kind === 'candidate',
+  );
+  const hasMalformed = checks.some((check) => check.kind === 'malformed');
 
-  if (candidates.length === 0) return { kind: 'none' };
   if (candidates.length > 1) {
     return { kind: 'error', message: MULTIPLE_COMMANDS_MESSAGE };
   }
-
-  const candidate = candidates[0]!;
-  return buildCommand(candidate.name, candidate.value);
+  if (hasMalformed) {
+    return { kind: 'error', message: COMMAND_FORMAT_MESSAGE };
+  }
+  if (candidates.length === 1) {
+    const candidate = candidates[0]!;
+    return buildCommand(candidate.name, candidate.value);
+  }
+  return { kind: 'none' };
 }
 
 /** Kunci deduplikasi untuk satu perintah: isi kanonik dari nama dan parameter. */

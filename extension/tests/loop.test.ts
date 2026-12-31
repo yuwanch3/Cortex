@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { AssistantMessage, SiteAdapter } from '../src/adapters/types';
+import type { AssistantBlock, AssistantMessage, SiteAdapter } from '../src/adapters/types';
 import { VaultLoop, type LoopStatus, type LoopView, type Transport } from '../src/loop';
 import {
+  COMMAND_FORMAT_MESSAGE,
   COMMAND_LIMIT_MESSAGE,
   formatParserError,
   formatResult,
@@ -62,8 +63,15 @@ class FakeAdapter implements SiteAdapter {
     return this.userMessages;
   }
 
-  reply(key: string, ...blocks: string[]): void {
-    this.message = { key, text: blocks.join('\n'), blocks };
+  reply(key: string, ...blocks: Array<string | AssistantBlock>): void {
+    const normalized: AssistantBlock[] = blocks.map((block) =>
+      typeof block === 'string' ? { label: '', text: block } : block,
+    );
+    this.message = {
+      key,
+      text: normalized.map((block) => block.text).join('\n'),
+      blocks: normalized,
+    };
   }
 }
 
@@ -151,7 +159,11 @@ async function activate(ctx: Context, scope: string[] = ['stack-react']): Promis
 }
 
 /** Tandai pesan AI stabil lalu jalankan tick sehingga perintah mulai dieksekusi. */
-async function stableTick(ctx: Context, block: string, key: string): Promise<void> {
+async function stableTick(
+  ctx: Context,
+  block: string | AssistantBlock,
+  key: string,
+): Promise<void> {
   ctx.adapter.reply(key, block);
   ctx.loop.tick();
   ctx.advance(ctx.loop ? 800 : 0);
@@ -162,7 +174,7 @@ async function stableTick(ctx: Context, block: string, key: string): Promise<voi
 async function runCommand(
   ctx: Context,
   key: string,
-  block: string,
+  block: string | AssistantBlock,
   result: CallResult,
 ): Promise<void> {
   ctx.adapter.reply(key, block);
@@ -322,6 +334,42 @@ describe('VaultLoop.tick', () => {
     await stableTick(ctx, '{"command":"run_shell","cmd":"whoami"}', 'a1');
     expect(ctx.transport.calls).toHaveLength(0);
     expect(ctx.adapter.sent[1]).toBe(formatParserError('Perintah tidak dikenal: run_shell.'));
+  });
+
+  it('JSON dengan nama perintah sebagai key → error format terkirim ke AI, tidak dieksekusi', async () => {
+    const ctx = setup();
+    await activate(ctx);
+    await stableTick(ctx, '{"search_vault":{"query":"tes"}}', 'a1');
+
+    expect(ctx.transport.calls).toHaveLength(0);
+    expect(ctx.adapter.sent).toHaveLength(2);
+    expect(ctx.adapter.sent[1]).toBe(formatParserError(COMMAND_FORMAT_MESSAGE));
+    expect(ctx.adapter.sent[1]).toContain('{"command":"read_context","id":"..."}');
+
+    // Error yang sama tidak dikirim ulang untuk giliran yang sama.
+    ctx.advance(800);
+    ctx.loop.tick();
+    await flush();
+    expect(ctx.adapter.sent).toHaveLength(2);
+  });
+
+  it('blok berlabel cortex yang rusak → error format terkirim ke AI, tidak dieksekusi', async () => {
+    const ctx = setup();
+    await activate(ctx);
+    await stableTick(ctx, { label: 'cortex', text: 'bukan JSON' }, 'a1');
+
+    expect(ctx.transport.calls).toHaveLength(0);
+    expect(ctx.adapter.sent).toHaveLength(2);
+    expect(ctx.adapter.sent[1]).toBe(formatParserError(COMMAND_FORMAT_MESSAGE));
+  });
+
+  it('blok berlabel cortex dengan JSON valid tetap dijalankan', async () => {
+    const ctx = setup();
+    await activate(ctx);
+    await runCommand(ctx, 'a1', { label: 'cortex', text: READ_STACK }, { ok: true, text: 'isi' });
+
+    expect(ctx.transport.calls).toHaveLength(1);
+    expect(ctx.adapter.sent[1]).toBe(formatResult('read_context', true, 'isi'));
   });
 
   it('error dari daemon diteruskan sebagai result error satu baris', async () => {

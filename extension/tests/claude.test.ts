@@ -85,7 +85,9 @@ describe('ClaudeAdapter', () => {
     const message = adapter.lastAssistantMessage();
     expect(message).not.toBeNull();
     expect(message!.key).toBe('f2ca4b4b-06b5-4927-a52d-2edd4357f338-hub-reply');
-    expect(message!.blocks).toEqual(['{"command":"search_vault","query":"tes"}']);
+    expect(message!.blocks).toEqual([
+      { label: 'json', text: '{"command":"search_vault","query":"tes"}' },
+    ]);
     expect(parseCommandBlocks(message!.blocks)).toEqual({
       kind: 'command',
       command: { command: 'search_vault', params: { query: 'tes' } },
@@ -96,18 +98,46 @@ describe('ClaudeAdapter', () => {
     expect(message!.text).not.toContain('Claude responded');
   });
 
-  it('mengumpulkan semua blok kode berurutan', () => {
+  it('mengumpulkan semua blok kode beserta label berurutan', () => {
     const assistant = document.querySelector('[data-testid="assistant-message"]')!;
+    const group = document.createElement('div');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'cortex code');
+    const chrome = document.createElement('div');
+    chrome.setAttribute('data-chrome', '');
+    chrome.textContent = 'cortex';
     const extra = document.createElement('pre');
     const extraCode = document.createElement('code');
+    extraCode.className = 'language-cortex';
     extraCode.textContent = 'const x = 1;';
     extra.append(extraCode);
-    assistant.append(extra);
+    group.append(chrome, extra);
+    assistant.append(group);
 
     expect(adapter.lastAssistantMessage()!.blocks).toEqual([
-      '{"command":"search_vault","query":"tes"}',
-      'const x = 1;',
+      { label: 'json', text: '{"command":"search_vault","query":"tes"}' },
+      { label: 'cortex', text: 'const x = 1;' },
     ]);
+  });
+
+  it('mengenali label cortex dan fallback label dari class/aria', () => {
+    const group = document.querySelector('[role="group"]')!;
+    const chrome = group.querySelector('[data-chrome]')!;
+    const code = group.querySelector('code')!;
+    chrome.textContent = 'cortex';
+    code.className = 'language-cortex';
+    expect(adapter.lastAssistantMessage()!.blocks[0]).toEqual({
+      label: 'cortex',
+      text: '{"command":"search_vault","query":"tes"}',
+    });
+
+    chrome.remove();
+    expect(adapter.lastAssistantMessage()!.blocks[0]!.label).toBe('cortex');
+
+    code.className = '';
+    expect(adapter.lastAssistantMessage()!.blocks[0]!.label).toBe('json');
+    group.setAttribute('aria-label', 'cortex code');
+    expect(adapter.lastAssistantMessage()!.blocks[0]!.label).toBe('cortex');
   });
 
   it('memakai indeks sebagai fallback key jika data-turn-key tidak ada', () => {

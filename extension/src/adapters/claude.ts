@@ -31,6 +31,20 @@ function selectEditorContents(editor: HTMLElement): void {
   selection.addRange(range);
 }
 
+function extractBlockLabel(pre: Element, code: Element | null): string {
+  const group = pre.closest('[role="group"]');
+  const chrome = group?.querySelector('[data-chrome]')?.textContent?.trim() ?? '';
+  if (chrome) return chrome.toLowerCase();
+
+  const classMatch = /(?:^|\s)language-([^\s]+)/.exec(code?.className ?? '');
+  if (classMatch?.[1]) return classMatch[1].toLowerCase();
+
+  const aria = group?.getAttribute('aria-label')?.trim() ?? '';
+  const ariaMatch = /^(.+?)\s+code$/i.exec(aria);
+  if (ariaMatch?.[1]) return ariaMatch[1].trim().toLowerCase();
+  return '';
+}
+
 function dispatchPaste(editor: HTMLElement, text: string): void {
   try {
     const data = new DataTransfer();
@@ -118,7 +132,10 @@ export class ClaudeAdapter implements SiteAdapter {
     const text = content.textContent ?? '';
     const blocks = Array.from(message.querySelectorAll('pre')).map((pre) => {
       const code = pre.querySelector('code');
-      return (code ?? pre).textContent ?? '';
+      return {
+        label: extractBlockLabel(pre, code),
+        text: (code ?? pre).textContent ?? '',
+      };
     });
 
     return { key, text, blocks };

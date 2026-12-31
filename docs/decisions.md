@@ -126,7 +126,7 @@ Catatan keputusan yang menyempurnakan atau menyimpang dari `RANCANGAN-cortex.md`
 ### Antarmuka adapter dan adapter Claude
 
 - `SiteAdapter` dari rancangan disempurnakan menjadi:
-  - `AssistantMessage` berisi `{ key, text, blocks: string[] }`; `blocks` adalah teks utuh tiap blok kode di DOM sesuai urutan, sehingga parser tidak perlu menebak dari teks gabungan.
+  - `AssistantBlock` berisi `{ label, text }`; `AssistantMessage` berisi `{ key, text, blocks: AssistantBlock[] }`. `blocks` adalah teks utuh tiap blok kode di DOM sesuai urutan beserta label bahasanya, sehingga parser tidak perlu menebak dari teks gabungan.
   - `userMessageCount(): number` untuk menghitung pesan pengguna di halaman; loop memakainya untuk reset batas 5 perintah per pesan pengguna dan mengurangkan pesan yang dikirim extension sendiri.
 - `conversationKey()` adapter Claude memakai `location.pathname` (id percakapan ada di path `/chat/<uuid>`).
 - Selector Claude diambil dari HTML asli yang disimpan pengguna di `docs/claude-selesai.html` (AI selesai) dan `docs/claude-menjawab.html` (AI sedang menjawab/streaming), bukan dikarang:
@@ -134,7 +134,7 @@ Catatan keputusan yang menyempurnakan atau menyimpang dari `RANCANGAN-cortex.md`
   - tombol kirim: `button[data-testid="chat-input-send"]` (disabled saat editor kosong);
   - tombol stop: `button[data-testid="chat-input-stop"]`;
   - pesan AI: `[data-testid="assistant-message"]`, dengan `data-turn-key`, `data-is-streaming`, dan isi balasan di `[data-reply-words]`;
-  - blok kode: `pre` di dalam pesan AI, teks diambil dari `code` di dalamnya;
+  - blok kode: `pre` di dalam pesan AI, teks diambil dari `code` di dalamnya; label diambil dari `[role="group"] [data-chrome]`, lalu fallback class `language-*` pada `code`, lalu `aria-label` grup berbentuk `"<label> code"`, dan dinormalisasi lowercase setelah trim;
   - pesan pengguna: `[data-testid="user-message"]`.
 - `key` giliran AI memakai `data-turn-key`; jika tidak ada, fallback `turn-<indeks>`.
 - `text` balasan diambil dari `[data-reply-words]` (fallback seluruh pesan) agar label tombol aksi, teks sr-only, dan waktu relatif tidak memengaruhi deteksi perubahan debounce.
@@ -145,9 +145,9 @@ Catatan keputusan yang menyempurnakan atau menyimpang dari `RANCANGAN-cortex.md`
 
 ### Loop, parser, dan format pesan
 
-- Instruksi awal persis seperti rancangan. Balasan AI yang sudah ada sebelum aktivasi diabaikan dengan menyimpan `key` balasan terakhir saat aktivasi (baseline) sampai muncul giliran balasan dengan `key` berbeda; ini mencegah perintah lama dari riwayat dijalankan ulang saat Vault diaktifkan di tengah percakapan.
+- Instruksi awal kini memuat contoh persis JSON untuk ketiga perintah (`{"command":"search_vault","query":"..."}`, `{"command":"read_context","id":"..."}`, `{"command":"save_memory","title":"...","content":"...","project":"..."}`) dan peringatan agar nama perintah tidak dipakai sebagai key JSON. Ini ditambahkan setelah uji langsung di `claude.ai` menunjukkan AI membalas `{"search_vault":{"query":"tes"}}` saat instruksi hanya berisi daftar singkat parameter. Balasan AI yang sudah ada sebelum aktivasi diabaikan dengan menyimpan `key` balasan terakhir saat aktivasi (baseline) sampai muncul giliran balasan dengan `key` berbeda; ini mencegah perintah lama dari riwayat dijalankan ulang saat Vault diaktifkan di tengah percakapan.
 - Hanya balasan AI terakhir yang diproses, setelah `!isGenerating()` dan teksnya tidak berubah selama 800 ms.
-- Parser hanya menganggap blok kode sebagai kandidat perintah jika trim-nya tepat satu objek JSON dengan field `command` string. Blok non-JSON, array, JSON rusak, atau objek tanpa `command` diabaikan tanpa menebak. Lebih dari satu kandidat (termasuk kandidat yang rusak) menghasilkan error `MULTIPLE_COMMANDS_MESSAGE`, tidak ada yang dijalankan, dan error dikirim dengan command `parser`.
+- Parser menganggap blok kode sebagai kandidat perintah jika trim-nya tepat satu objek JSON dengan field `command` string. Blok berlabel `cortex` yang bukan kandidat, JSON dengan field `command` non-string, atau objek JSON yang memakai nama salah satu perintah (`search_vault`, `read_context`, `save_memory`) sebagai key di level atas dianggap rusak (malformed). Jika ada blok rusak, tidak ada yang dieksekusi dan parser mengembalikan `COMMAND_FORMAT_MESSAGE` (satu baris, berisi contoh ketiga perintah) yang dikirim sebagai `[CORTEX RESULT: parser, error]` ke AI; parser tidak menebak lalu mengeksekusi. Blok non-JSON, array, JSON rusak, atau objek tanpa `command` dan tanpa nama perintah sebagai key yang tidak berlabel `cortex` diabaikan tanpa menebak. Lebih dari satu kandidat (termasuk kandidat yang rusak) menghasilkan error `MULTIPLE_COMMANDS_MESSAGE`, tidak ada yang dijalankan, dan error dikirim dengan command `parser`. Kandidat valid yang bercampur dengan blok rusak juga menghasilkan error format dan tidak ada yang dijalankan.
 - Perintah tidak dikenal dan parameter tidak valid dikirim sebagai `[CORTEX RESULT: parser, error]` satu baris. Error dari daemon memakai command asli dengan `ok:false` dan teks satu baris. Hasil sukses mempertahankan teks multi-baris. Format: `[CORTEX RESULT: <cmd>, ok|error]` … `[AKHIR CORTEX RESULT]`.
 - Kunci deduplikasi: `${conversationKey}:${message.key}:${commandKey}`, dengan `commandKey` = nama perintah + JSON parameter kanonik. Satu perintah hanya dieksekusi sekali.
 - Batas 5 perintah berturut-turut per pesan pengguna dihitung dari pesan pengguna nyata (jumlah `user-message` dikurangi jumlah pesan yang dikirim extension). Perintah ke-6 dan seterusnya dijawab `ok:false` dengan `COMMAND_LIMIT_MESSAGE` memakai command asli, tanpa memanggil daemon; error batas hanya dikirim sekali per pesan pengguna. Mengirim pesan pengguna baru mereset hitungan.
@@ -167,6 +167,6 @@ Catatan keputusan yang menyempurnakan atau menyimpang dari `RANCANGAN-cortex.md`
 
 ### Test dan CI
 
-- Unit test extension memakai Vitest: `parser.test.ts`, `protocol.test.ts`, `settings.test.ts`, `loop.test.ts`, `adapters.test.ts`, dan `claude.test.ts` (environment jsdom dengan fixture HTML asli). Total 62 test lulus, termasuk batas 5 perintah, dedupe, Stop, error transport, tombol Stop/kirim, ekstraksi blok kode, dan fallback baseline aktivasi.
+- Unit test extension memakai Vitest: `parser.test.ts`, `protocol.test.ts`, `settings.test.ts`, `loop.test.ts`, `adapters.test.ts`, dan `claude.test.ts` (environment jsdom dengan fixture HTML asli). Total 73 test lulus, termasuk batas 5 perintah, dedupe, Stop, error transport, tombol Stop/kirim, ekstraksi blok kode beserta label, fallback baseline aktivasi, deteksi blok rusak/JSON nama-perintah-sebagai-key, error format ke AI, dan contoh JSON di `INSTRUCTION`.
 - CI mendapat job `extension` di `ubuntu-latest` dengan Node 22: `npm ci`, `npm run typecheck`, `npm test`, `npm run build`, lalu mengunggah `extension/.output/chrome-mv3` sebagai artifact `cortex-extension-chrome-mv3`.
 - Verifikasi manual tiga perintah di `claude.ai` tidak dapat dilakukan otomatis karena tidak ada sesi login di lingkungan build; langkahnya dicatat di README.
