@@ -1,6 +1,6 @@
 # Cortex: Dokumen Rancangan
 
-Status: rancangan v1. Tahap 1 (`vault-core` + CLI) dan Tahap 2 (`cortex serve` + keamanan) sudah diimplementasikan; tahap 3-8 belum.
+Status: rancangan v1. Tahap 1 (`vault-core` + CLI), Tahap 2 (`cortex serve` + keamanan), dan implementasi Tahap 3 (extension + adapter Claude) sudah dikerjakan; verifikasi manual tiga perintah di `claude.ai` belum dicatat. Tahap 4-8 belum.
 Nama produk: Cortex. Perintah CLI: `cortex`. Direktori data default: `~/.cortex/`.
 Keputusan implementasi dicatat di `docs/decisions.md`.
 

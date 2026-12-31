@@ -2,7 +2,7 @@
 
 Brankas konteks lokal untuk AI: simpan gaya bahasa, aturan coding, profil, dan konteks project sebagai Markdown, lalu pakai ulang di AI mana pun.
 
-Status: **Tahap 1 dan 2 selesai** (`vault-core`, CLI, `cortex pair`, `cortex serve` + keamanan WebSocket). Tahap 3-8 (extension, adapter, MCP, `sync`, launcher) belum dikerjakan dan mengikuti urutan di [RANCANGAN-cortex.md](RANCANGAN-cortex.md).
+Status: **Tahap 1 dan 2 selesai** (`vault-core`, CLI, `cortex pair`, `cortex serve` + keamanan WebSocket). **Tahap 3** (extension browser + adapter Claude) sudah diimplementasikan dan diuji dengan fixture HTML asli `claude.ai`; verifikasi manual tiga perintah di `claude.ai` belum dicatat. Tahap 4-8 (adapter ChatGPT/Gemini, MCP, `sync`, sisip manual/klik kanan, launcher) belum dikerjakan dan mengikuti urutan di [RANCANGAN-cortex.md](RANCANGAN-cortex.md).
 
 [![CI](https://github.com/yuwanch3/Cortex/actions/workflows/ci.yml/badge.svg)](https://github.com/yuwanch3/Cortex/actions/workflows/ci.yml)
 
@@ -18,7 +18,7 @@ Status: **Tahap 1 dan 2 selesai** (`vault-core`, CLI, `cortex pair`, `cortex ser
 
 ```text
 cortex/
-├── .github/workflows/ci.yml    # CI: fmt, clippy, test, build release
+├── .github/workflows/ci.yml    # CI: Rust (fmt, clippy, test, build) + extension
 ├── Cargo.toml                  # workspace
 ├── crates/
 │   ├── vault-core/             # baca/tulis Markdown, indeks, pencarian, inbox, config/pair
@@ -30,7 +30,24 @@ cortex/
 │       └── tests/
 │           ├── cli.rs
 │           └── serve.rs
-├── docs/decisions.md
+├── extension/                  # extension browser (WXT + TypeScript, MV3)
+│   ├── entrypoints/
+│   │   ├── background.ts       # WebSocket ke daemon, token, validasi call
+│   │   ├── chat.content.ts     # loop di halaman chat, heartbeat, panel
+│   │   └── popup/              # UI pairing, token, port, scope, aktivasi
+│   ├── src/
+│   │   ├── adapters/           # types.ts, claude.ts, index.ts
+│   │   ├── content/ui.ts       # panel status, Stop, error + salin
+│   │   ├── loop.ts             # state machine loop Vault
+│   │   ├── parser.ts           # parser blok perintah
+│   │   ├── protocol.ts         # tipe & format pesan
+│   │   └── settings.ts
+│   ├── tests/                  # Vitest + fixture HTML claude.ai
+│   ├── package.json
+│   └── wxt.config.ts
+├── docs/
+│   ├── decisions.md
+│   └── claude-*.html           # potongan HTML asli claude.ai untuk selector
 ├── RANCANGAN-cortex.md
 └── README.md
 ```
@@ -126,7 +143,7 @@ Catatan perilaku:
 
 ## Daemon WebSocket (Tahap 2)
 
-`cortex serve` hanya untuk browser extension (Tahap 3). Belum ada extension di repo ini; protokol di bawah diuji langsung dengan klien WebSocket.
+`cortex serve` dipakai oleh extension browser di `extension/` (Tahap 3). Protokol di bawah diuji dengan klien WebSocket dan oleh daemon; extension memakai protokol yang sama.
 
 ### Keamanan
 
@@ -160,11 +177,76 @@ Aturan:
 - Parameter tidak valid, id tidak valid, dokumen tidak ada, atau ukuran melampaui batas → `result` dengan `ok: false` dan teks error satu baris; koneksi tetap terbuka.
 - Frame `ping` dibalas `pong`; frame biner diabaikan.
 
+## Extension browser (Tahap 3)
+
+Extension ada di `extension/` (WXT 0.21.5, TypeScript, Manifest V3) dan hanya mendukung `claude.ai` pada tahap ini. Izin extension: `storage`, dengan `host_permissions` `https://claude.ai/*` dan `http://127.0.0.1/*`.
+
+### Build dan pasang (unpacked)
+
+Butuh Node 22 atau lebih baru.
+
+```powershell
+cd extension
+npm ci
+npm run typecheck
+npm test
+npm run build
+```
+
+Hasil build ada di `extension/.output/chrome-mv3`. Pasang lewat `chrome://extensions`: aktifkan **Developer mode** → **Load unpacked** → pilih folder tersebut.
+
+### Alur pemakaian
+
+1. Buka popup extension, salin ID extension, lalu jalankan `cortex pair <id>` di terminal.
+2. Jalankan `cortex serve` (biarkan terminal tetap terbuka).
+3. Di popup, tempel token dari `config.toml` (`~/.cortex/config.toml`), isi port (default `17890`), klik **Simpan**, lalu **Tes koneksi**. Token disimpan di `chrome.storage.local` dan hanya dipakai background; token tidak pernah dikirim ke content script.
+4. Isi **Scope Vault** dengan id dokumen yang boleh dibaca AI, dipisah koma atau baris baru (lihat `cortex list`). Popup menolak scope kosong dan id yang bukan `[a-z0-9-]{1,64}`. Karena protokol belum punya perintah daftar dokumen, scope ditulis manual.
+5. Buka halaman chat `claude.ai`, buka popup, lalu klik **Aktifkan Vault**. Extension menyisipkan instruksi awal ke kotak chat dan mengirimnya.
+6. Saat Vault aktif, panel mengambang di kanan bawah menampilkan status, tombol **Stop**, dan pesan error dengan tombol **Salin ke clipboard**. **Nonaktifkan** di popup menghentikan loop di tab itu.
+
+Aturan loop:
+
+- Hanya berjalan setelah **Aktifkan Vault** di tab tersebut. Balasan AI yang sudah ada sebelum aktivasi diabaikan sampai muncul giliran balasan baru.
+- Hanya membaca balasan AI terakhir setelah AI selesai menghasilkan (`!isGenerating()`) dan teksnya stabil 800 ms.
+- Blok perintah adalah blok kode yang isinya tepat satu objek JSON dengan `command` string. Blok lain diabaikan. Jika ada lebih dari satu perintah dalam satu balasan, tidak ada yang dijalankan dan extension mengirim error `[CORTEX RESULT: parser, error]`.
+- Perintah hanya `search_vault`, `read_context`, dan `save_memory`; parameter divalidasi di extension dan daemon. Error dari parser atau daemon dikirim balik ke chat sebagai `[CORTEX RESULT: <cmd>, error]` satu baris.
+- Satu perintah dijalankan sekali per percakapan + giliran + isi. Maksimal 5 perintah berturut-turut per pesan pengguna; perintah berikutnya dijawab error batas tanpa dieksekusi sampai pengguna mengirim pesan baru.
+- **Stop** membatalkan hasil operasi yang masih berjalan; hasil yang terlambat tidak diketik ke chat.
+- Jika gagal mengetik atau mengirim ke chat, panel menampilkan error dan teks untuk disalin manual.
+- Scope dikirim di setiap panggilan dan tetap ditegakkan daemon. `save_memory` selalu masuk Inbox dan baru bisa dibaca AI setelah `cortex approve`.
+
+### Adapter Claude dan batasan
+
+Selector diambil dari HTML asli `claude.ai` (`docs/claude-selesai.html`, `docs/claude-menjawab.html`) dan diuji ulang di `extension/tests/claude.test.ts` dengan fixture jsdom. Atribut yang dipakai antara lain `data-testid` untuk editor (`chat-input`), tombol kirim (`chat-input-send`), tombol stop (`chat-input-stop`), pesan pengguna (`user-message`), pesan AI (`assistant-message`), `data-turn-key`, `data-reply-words`, `data-is-streaming`, serta blok kode `pre > code`.
+
+Teks diketik dengan memilih seluruh isi editor lalu `document.execCommand('insertText')` (fallback event `paste` `text/plain`), dan tombol kirim ditunggu sampai aktif sebelum diklik. Tampilan situs AI bisa berubah kapan saja; jika Claude mengubah DOM-nya, adapter perlu diperbarui dan diverifikasi ulang di halaman asli.
+
+### Verifikasi manual di `claude.ai`
+
+CI tidak memiliki sesi login `claude.ai`, jadi tiga perintah harus diverifikasi manual:
+
+1. Siapkan dokumen di vault dan scope yang memuatnya; jalankan `cortex serve`; muat ulang tab `claude.ai` setelah memasang/membangun ulang extension.
+2. Isi token/port, **Simpan**, **Tes koneksi**, lalu **Aktifkan Vault**.
+3. Minta Claude memakai Cortex, lalu pastikan:
+   - `search_vault` mengembalikan hasil dari scope dan Claude melanjutkan jawaban;
+   - `read_context` mengembalikan isi dokumen dan Claude memakai isinya;
+   - `save_memory` menghasilkan `Masuk Inbox, menunggu persetujuan (id: ...)`, terlihat di `cortex inbox`, dan belum terbaca AI sebelum di-approve.
+
 ## Build dan test
 
 ```powershell
 cargo build --release
 cargo test --workspace
+```
+
+Extension:
+
+```powershell
+cd extension
+npm ci
+npm run typecheck
+npm test
+npm run build
 ```
 
 Di Windows tanpa linker MSVC, gunakan toolchain GNU yang sudah terpasang dan pastikan `gcc` (misalnya winlibs/mingw) ada di `PATH`:
@@ -174,7 +256,10 @@ $env:PATH = "C:\tools\winlibs\mingw64\bin;" + $env:PATH
 cargo +stable-x86_64-pc-windows-gnu test --workspace
 ```
 
-Setiap push dan pull request menjalankan GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)): `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, dan `cargo build --workspace --release` di `ubuntu-latest` dan `windows-latest`. Binary `cortex` hasil build release diunggah sebagai artifact workflow.
+Setiap push dan pull request menjalankan GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)):
+
+- Job Rust di `ubuntu-latest` dan `windows-latest`: `cargo fmt --all -- --check` (Linux), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, dan `cargo build --workspace --release`. Binary `cortex` hasil build release diunggah sebagai artifact workflow.
+- Job `extension` di `ubuntu-latest` dengan Node 22: `npm ci`, `npm run typecheck`, `npm test`, `npm run build`, lalu folder `.output/chrome-mv3` diunggah sebagai artifact `cortex-extension-chrome-mv3`.
 
 ## Tahapan
 
@@ -182,7 +267,7 @@ Setiap push dan pull request menjalankan GitHub Actions ([.github/workflows/ci.y
 |---|---|---|
 | 1 | `vault-core` + CLI | selesai |
 | 2 | `cortex serve` + keamanan | selesai |
-| 3 | Extension + adapter Claude | belum |
+| 3 | Extension + adapter Claude | implementasi selesai; verifikasi manual `claude.ai` belum |
 | 4 | Adapter ChatGPT | belum |
 | 5 | Adapter Gemini | belum |
 | 6 | MCP + `sync` | belum |

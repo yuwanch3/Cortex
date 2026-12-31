@@ -490,7 +490,7 @@ describe('batas perintah dan Stop', () => {
     expect(ctx.transport.calls).toHaveLength(1);
   });
 
-  it('aktivasi ulang mereset riwayat eksekusi', async () => {
+  it('aktivasi ulang memproses balasan baru', async () => {
     const ctx = setup();
     await activate(ctx);
     await runCommand(ctx, 'a1', READ_STACK, { ok: true, text: 'pertama' });
@@ -498,10 +498,25 @@ describe('batas perintah dan Stop', () => {
 
     ctx.loop.deactivate();
     await activate(ctx);
-    await runCommand(ctx, 'a1', READ_STACK, { ok: true, text: 'kedua' });
+    await runCommand(ctx, 'a2', READ_STACK, { ok: true, text: 'kedua' });
     expect(ctx.transport.calls).toHaveLength(2);
     expect(ctx.adapter.sent[ctx.adapter.sent.length - 1]).toBe(
       formatResult('read_context', true, 'kedua'),
     );
+  });
+
+  it('mengabaikan balasan AI yang sudah ada sebelum aktivasi', async () => {
+    const ctx = setup();
+    ctx.adapter.reply('lama', READ_STACK);
+    await activate(ctx);
+
+    // Balasan lama tetap terakhir sampai Claude membalas instruksi aktivasi.
+    await stableTick(ctx, READ_STACK, 'lama');
+    expect(ctx.transport.calls).toHaveLength(0);
+    expect(ctx.adapter.sent).toHaveLength(1);
+
+    await runCommand(ctx, 'baru', READ_STACK, { ok: true, text: 'isi baru' });
+    expect(ctx.transport.calls).toHaveLength(1);
+    expect(ctx.adapter.sent[1]).toBe(formatResult('read_context', true, 'isi baru'));
   });
 });

@@ -66,6 +66,8 @@ export class VaultLoop {
   private extensionSentCount = 0;
   private lastRealUserCount = 0;
   private lastSeen: SeenMessage | null = null;
+  /** Balasan yang sudah ada sebelum aktivasi; diabaikan sampai giliran baru muncul. */
+  private ignoredAssistantKey: string | null = null;
 
   private readonly stableMs: number;
   private readonly maxCommands: number;
@@ -97,6 +99,7 @@ export class VaultLoop {
     this.extensionSentCount = 0;
     this.lastSeen = null;
     this.lastRealUserCount = this.safeUserMessageCount();
+    this.ignoredAssistantKey = this.safeLastAssistantKey();
 
     this.options.view.clearError();
     this.options.view.setStatus({ phase: 'active', detail: 'Menyisipkan instruksi awal...' });
@@ -124,6 +127,7 @@ export class VaultLoop {
     this.busy = false;
     this.scope = [];
     this.lastSeen = null;
+    this.ignoredAssistantKey = null;
     this.options.view.setStatus({ phase: 'stopped', detail: 'Vault dihentikan.' });
   }
 
@@ -143,6 +147,13 @@ export class VaultLoop {
     if (!message) {
       this.lastSeen = null;
       return;
+    }
+    if (this.ignoredAssistantKey !== null) {
+      if (message.key === this.ignoredAssistantKey) {
+        this.lastSeen = null;
+        return;
+      }
+      this.ignoredAssistantKey = null;
     }
 
     const now = this.now();
@@ -296,6 +307,14 @@ export class VaultLoop {
       return Math.max(0, this.options.adapter.userMessageCount());
     } catch {
       return 0;
+    }
+  }
+
+  private safeLastAssistantKey(): string | null {
+    try {
+      return this.options.adapter.lastAssistantMessage()?.key ?? null;
+    } catch {
+      return null;
     }
   }
 

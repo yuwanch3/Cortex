@@ -1,11 +1,8 @@
+import { ClaudeAdapter } from './claude';
 import type { SiteAdapter } from './types';
 import { urlMatchesPattern } from './types';
 
-/**
- * Daftar adapter yang dikenal. Adapter Claude ditambahkan setelah selector
- * diverifikasi pada halaman asli (lihat docs/decisions.md Tahap 3).
- */
-export const ADAPTERS: SiteAdapter[] = [];
+export const ADAPTERS: SiteAdapter[] = [new ClaudeAdapter()];
 
 /** Memilih adapter pertama yang pola URL-nya cocok dengan halaman saat ini. */
 export function findAdapter(

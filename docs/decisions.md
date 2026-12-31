@@ -102,3 +102,71 @@ Catatan keputusan yang menyempurnakan atau menyimpang dari `RANCANGAN-cortex.md`
 - Dependensi baru: `tokio` (rt-multi-thread, macros, net, sync, time, signal), `tokio-tungstenite` 0.30, `futures-util` 0.3.
 - Test integrasi `crates/cortex/tests/serve.rs` menjalankan binary `cortex serve` sungguhan dengan `CORTEX_HOME` ke direktori sementara dan port bebas, lalu menyambung sebagai klien WebSocket. Test clipboard dilewati jika clipboard tidak tersedia di environment.
 - CI GitHub Actions (`.github/workflows/ci.yml`) berjalan pada push, pull request, dan `workflow_dispatch` dengan matrix `ubuntu-latest` + `windows-latest`: fmt check, clippy `-D warnings`, test workspace, build release, dan unggah artifact binary.
+
+## 2026-12-31 — Tahap 3
+
+### Ruang lingkup dan dependensi
+
+- Extension ada di `extension/` memakai WXT 0.21.5, TypeScript 7.1.2, Vitest 5.1.2, jsdom 29.1.1, `@types/chrome` 0.3.10, dan `@types/node` 22. WXT 0.21.5 membutuhkan Node >=22; Vitest 5.1.2 membutuhkan Node ^22.12. jsdom 30/31 mensyaratkan Node >=22.22.2 sedangkan Node lokal 22.22.0, sehingga jsdom dikunci di `^29.1.1`. `package-lock.json` ikut di-commit.
+- Tahap ini hanya menambahkan extension dan adapter Claude. Adapter ChatGPT/Gemini, MCP, `sync`, sisip manual, klik kanan, dan launcher belum dibuat. Tidak ada perintah atau tool baru di luar tiga perintah yang sudah ada.
+
+### Manifest dan content script
+
+- Manifest: `permissions: ["storage"]`, `host_permissions: ["https://claude.ai/*", "http://127.0.0.1/*"]`. Izin untuk `chatgpt.com` dan `gemini.google.com` belum ditambahkan karena baru relevan di Tahap 4/5.
+- Content script `chat.content.ts` cocok dengan `https://claude.ai/*` (`runAt: document_idle`), memilih adapter lewat `findAdapter(window.location.href)`, dan berhenti diam-diam bila tidak ada adapter yang cocok.
+- `tick()` loop berjalan tiap 400 ms. Heartbeat ke background (`cortex:ensure_connection`) berjalan tiap 20 detik saat Vault aktif untuk menjaga service worker MV3 tetap hidup dan menyambung ulang WebSocket.
+
+### Popup dan konfigurasi
+
+- Popup menampilkan ID extension dan perintah `cortex pair <id>`, input token, port (default 17890), textarea scope, tombol Simpan, Tes koneksi, Aktifkan Vault/Aktifkan Ulang, dan Nonaktifkan.
+- Token dan port disimpan di `chrome.storage.local`; token hanya dipakai background dan tidak pernah dikirim ke content script. Token yang dibiarkan kosong saat Simpan mempertahankan token lama. Belum ada tombol untuk menghapus token.
+- Scope dipilih dengan mengetik id dokumen (hasil `cortex list`) dipisah koma/spasi/baris baru karena protokol belum punya perintah daftar dokumen. Popup menolak scope kosong dan id yang tidak cocok `[a-z0-9-]{1,64}`; content script memvalidasi ulang scope sebelum aktivasi. Scope dikirim ke daemon di setiap `cortex:call` dan tetap ditegakkan daemon.
+- Aktivasi di tab mengirim instruksi awal dari rancangan melalui loop. Aktivasi ulang mengirim ulang instruksi dan mereset state loop. Nonaktifkan menghentikan loop dan mengosongkan scope tab.
+
+### Antarmuka adapter dan adapter Claude
+
+- `SiteAdapter` dari rancangan disempurnakan menjadi:
+  - `AssistantMessage` berisi `{ key, text, blocks: string[] }`; `blocks` adalah teks utuh tiap blok kode di DOM sesuai urutan, sehingga parser tidak perlu menebak dari teks gabungan.
+  - `userMessageCount(): number` untuk menghitung pesan pengguna di halaman; loop memakainya untuk reset batas 5 perintah per pesan pengguna dan mengurangkan pesan yang dikirim extension sendiri.
+- `conversationKey()` adapter Claude memakai `location.pathname` (id percakapan ada di path `/chat/<uuid>`).
+- Selector Claude diambil dari HTML asli yang disimpan pengguna di `docs/claude-selesai.html` (AI selesai) dan `docs/claude-menjawab.html` (AI sedang menjawab/streaming), bukan dikarang:
+  - editor: `[data-testid="chat-input"][contenteditable="true"]` (Tiptap/ProseMirror);
+  - tombol kirim: `button[data-testid="chat-input-send"]` (disabled saat editor kosong);
+  - tombol stop: `button[data-testid="chat-input-stop"]`;
+  - pesan AI: `[data-testid="assistant-message"]`, dengan `data-turn-key`, `data-is-streaming`, dan isi balasan di `[data-reply-words]`;
+  - blok kode: `pre` di dalam pesan AI, teks diambil dari `code` di dalamnya;
+  - pesan pengguna: `[data-testid="user-message"]`.
+- `key` giliran AI memakai `data-turn-key`; jika tidak ada, fallback `turn-<indeks>`.
+- `text` balasan diambil dari `[data-reply-words]` (fallback seluruh pesan) agar label tombol aksi, teks sr-only, dan waktu relatif tidak memengaruhi deteksi perubahan debounce.
+- `isGenerating()` bernilai true jika tombol `chat-input-stop` ada atau ada `assistant-message[data-is-streaming="true"]`. `userMessageCount()` menghitung elemen `[data-testid="user-message"]`.
+- `insertText(text)` memfokuskan editor, memilih seluruh isi editor, lalu memanggil `document.execCommand('insertText', false, text)`. Di Chrome, baris baru dipecah menjadi paragraf terpisah dan ProseMirror memperbarui state. Keberhasilan dicek dengan membandingkan teks editor dan teks yang diminta setelah semua whitespace/zero-width dihapus. Jika gagal, adapter mencoba event `paste` sintetis berisi `text/plain` (fallback) dan mengembalikan `false` bila editor tetap tidak cocok.
+- `send()` mencari tombol kirim; jika tombol tidak ada langsung gagal. Jika tombol disabled, adapter menunggu sampai 2 detik (polling 50 ms) sampai tombol aktif, lalu mengkliknya.
+- Fixture test yang ringkas diekstrak dari dua HTML asli ke `extension/tests/fixtures/` (daftar percakapan + form composer) dan diuji dengan jsdom. HTML asli tetap disimpan di `docs/` sebagai bukti selector dan tidak dipakai saat build.
+
+### Loop, parser, dan format pesan
+
+- Instruksi awal persis seperti rancangan. Balasan AI yang sudah ada sebelum aktivasi diabaikan dengan menyimpan `key` balasan terakhir saat aktivasi (baseline) sampai muncul giliran balasan dengan `key` berbeda; ini mencegah perintah lama dari riwayat dijalankan ulang saat Vault diaktifkan di tengah percakapan.
+- Hanya balasan AI terakhir yang diproses, setelah `!isGenerating()` dan teksnya tidak berubah selama 800 ms.
+- Parser hanya menganggap blok kode sebagai kandidat perintah jika trim-nya tepat satu objek JSON dengan field `command` string. Blok non-JSON, array, JSON rusak, atau objek tanpa `command` diabaikan tanpa menebak. Lebih dari satu kandidat (termasuk kandidat yang rusak) menghasilkan error `MULTIPLE_COMMANDS_MESSAGE`, tidak ada yang dijalankan, dan error dikirim dengan command `parser`.
+- Perintah tidak dikenal dan parameter tidak valid dikirim sebagai `[CORTEX RESULT: parser, error]` satu baris. Error dari daemon memakai command asli dengan `ok:false` dan teks satu baris. Hasil sukses mempertahankan teks multi-baris. Format: `[CORTEX RESULT: <cmd>, ok|error]` … `[AKHIR CORTEX RESULT]`.
+- Kunci deduplikasi: `${conversationKey}:${message.key}:${commandKey}`, dengan `commandKey` = nama perintah + JSON parameter kanonik. Satu perintah hanya dieksekusi sekali.
+- Batas 5 perintah berturut-turut per pesan pengguna dihitung dari pesan pengguna nyata (jumlah `user-message` dikurangi jumlah pesan yang dikirim extension). Perintah ke-6 dan seterusnya dijawab `ok:false` dengan `COMMAND_LIMIT_MESSAGE` memakai command asli, tanpa memanggil daemon; error batas hanya dikirim sekali per pesan pengguna. Mengirim pesan pengguna baru mereset hitungan.
+- Tombol Stop menaikkan sesi loop; hasil panggilan daemon atau operasi ketik yang selesai setelah Stop diabaikan. Gagal mengetik atau mengirim hasil menampilkan error di panel beserta teks yang bisa disalin manual, bukan dikirim ulang otomatis.
+
+### Background service worker
+
+- Satu WebSocket per service worker ke `ws://127.0.0.1:<port>`; setelah `open`, background mengirim `hello` berisi token. Timeout koneksi 5 detik, timeout balasan panggilan 15 detik; `id` panggilan naik monoton dan balasan dicocokkan lewat `parseResultMessage`.
+- Konfigurasi di-cache di memori; `cortex:set_config` memvalidasi port 1-65535, menyimpan token/port, menaikkan generasi config, menutup socket lama, menolak panggilan tertunda, dan panggilan berikutnya menyambung ulang. Socket lama yang tertutup tidak boleh menolak panggilan socket baru.
+- Pesan runtime divalidasi: `sender.id` harus ID extension sendiri; `cortex:call` harus punya `command` yang dikenal, `params` objek non-array, dan `scope` array string. `cortex:test_connection` memanggil `search_vault` dengan query kosong dan scope kosong lalu menganggap `ok:true` sebagai berhasil. `cortex:ensure_connection` hanya memastikan socket terbuka.
+- `chrome.runtime.onSuspend` menutup socket dan menolak panggilan tertunda. Detail implementasi WebSocket (Origin, hello, constant-time token) tetap ditegakkan daemon.
+
+### UI panel di halaman
+
+- Panel memakai Shadow DOM (`#cortex-vault-ui`) fixed di kanan bawah agar tidak mengubah CSS halaman. Isinya fase (`siaga`/`aktif`/`bekerja`/`berhenti`), detail status, kotak error, tombol salin, dan tombol Stop.
+- Salin memakai `navigator.clipboard.writeText`, dengan fallback textarea + `document.execCommand('copy')`. Panel hanya muncul setelah ada status/error (awalnya tersembunyi).
+
+### Test dan CI
+
+- Unit test extension memakai Vitest: `parser.test.ts`, `protocol.test.ts`, `settings.test.ts`, `loop.test.ts`, `adapters.test.ts`, dan `claude.test.ts` (environment jsdom dengan fixture HTML asli). Total 62 test lulus, termasuk batas 5 perintah, dedupe, Stop, error transport, tombol Stop/kirim, ekstraksi blok kode, dan fallback baseline aktivasi.
+- CI mendapat job `extension` di `ubuntu-latest` dengan Node 22: `npm ci`, `npm run typecheck`, `npm test`, `npm run build`, lalu mengunggah `extension/.output/chrome-mv3` sebagai artifact `cortex-extension-chrome-mv3`.
+- Verifikasi manual tiga perintah di `claude.ai` tidak dapat dilakukan otomatis karena tidak ada sesi login di lingkungan build; langkahnya dicatat di README.
