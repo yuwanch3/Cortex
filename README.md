@@ -272,12 +272,14 @@ Hasil build setiap versi tersedia di tab [Releases](https://github.com/yuwanch3/
 - `cortex-windows-x86_64.exe` — binary CLI Windows.
 - `cortex-extension-chrome-mv3.zip` — folder extension siap ekstrak lalu **Load unpacked** di `chrome://extensions`.
 
-Rilis dibuat otomatis oleh CI saat tag annotated `vX.Y.Z` di-push ke `main`. Pesan tag menjadi keterangan rilis, dan ringkasan perubahan per versi dicatat di [CHANGELOG.md](CHANGELOG.md):
+Rilis dibuat otomatis oleh CI saat tag `vX.Y.Z` di-push ke `main`. Keterangan rilis diambil dari bagian versi yang sesuai di [CHANGELOG.md](CHANGELOG.md) (`## [X.Y.Z]`), jadi tambahkan bagian versi baru di sana sebelum membuat tag:
 
 ```powershell
-git tag -a v0.1.0 -m "Ringkasan singkat perubahan versi ini."
+git tag -a v0.1.0 -m "Rilis v0.1.0"
 git push origin v0.1.0
 ```
+
+Job `release` juga idempoten: jika rilis untuk tag tersebut sudah ada, keterangan dan asetnya diperbarui.
 
 ## Tahapan
 

@@ -90,8 +90,6 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - name: Download binary (Linux)
         uses: actions/download-artifact@v4
         with:
@@ -116,13 +114,38 @@ jobs:
           cp release/cortex.exe assets/cortex-windows-x86_64.exe
           (cd release/cortex-extension-chrome-mv3 && zip -qr ../../assets/cortex-extension-chrome-mv3.zip .)
           ls -l assets
-      - name: Buat GitHub Release
+      - name: Ambil keterangan rilis dari CHANGELOG.md
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, pathlib, re
+          tag = os.environ['GITHUB_REF_NAME']
+          version = tag[1:] if tag.startswith('v') else tag
+          text = pathlib.Path('CHANGELOG.md').read_text(encoding='utf-8')
+          match = re.search(
+              rf'^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|^\[[^\]]+\]:|\Z)',
+              text,
+              flags=re.M | re.S,
+          )
+          if not match:
+              raise SystemExit(f'Bagian versi {version} tidak ditemukan di CHANGELOG.md')
+          pathlib.Path('release-notes.md').write_text(match.group(1).strip() + '\n', encoding='utf-8')
+          PY
+          cat release-notes.md
+      - name: Buat atau perbarui GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh release create "${GITHUB_REF_NAME}" assets/* \
-            --title "Cortex ${GITHUB_REF_NAME}" \
-            --notes-from-tag \
-            --verify-tag
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release edit "${GITHUB_REF_NAME}" \
+              --title "Cortex ${GITHUB_REF_NAME}" \
+              --notes-file release-notes.md
+            gh release upload "${GITHUB_REF_NAME}" assets/* --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" assets/* \
+              --title "Cortex ${GITHUB_REF_NAME}" \
+              --notes-file release-notes.md \
+              --verify-tag
+          fi
