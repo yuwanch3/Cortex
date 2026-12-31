@@ -80,3 +80,45 @@ jobs:
           name: cortex-extension-chrome-mv3
           path: extension/.output/chrome-mv3
           if-no-files-found: error
+
+  release:
+    name: Release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [build-test, extension]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download binary (Linux)
+        uses: actions/download-artifact@v4
+        with:
+          name: cortex-linux-x86_64
+          path: release
+      - name: Download binary (Windows)
+        uses: actions/download-artifact@v4
+        with:
+          name: cortex-windows-x86_64
+          path: release
+      - name: Download extension
+        uses: actions/download-artifact@v4
+        with:
+          name: cortex-extension-chrome-mv3
+          path: release/cortex-extension-chrome-mv3
+      - name: Siapkan aset rilis
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          cp release/cortex assets/cortex-linux-x86_64
+          chmod +x assets/cortex-linux-x86_64
+          cp release/cortex.exe assets/cortex-windows-x86_64.exe
+          (cd release/cortex-extension-chrome-mv3 && zip -qr ../../assets/cortex-extension-chrome-mv3.zip .)
+          ls -l assets
+      - name: Buat GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "${GITHUB_REF_NAME}" assets/* \
+            --title "Cortex ${GITHUB_REF_NAME}" \
+            --notes-from-tag \
+            --verify-tag

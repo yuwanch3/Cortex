@@ -505,6 +505,56 @@ describe('batas perintah dan Stop', () => {
     expect(ctx.adapter.userMessages).toBe(9);
   });
 
+  it('balasan salah format berturut-turut dihitung ke batas 5 perintah per pesan pengguna', async () => {
+    const ctx = setup();
+    await activate(ctx);
+
+    for (let index = 1; index <= 5; index += 1) {
+      await stableTick(ctx, '{"search_vault":{"query":"tes"}}', `a${index}`);
+    }
+    expect(ctx.transport.calls).toHaveLength(0);
+    expect(ctx.adapter.sent).toHaveLength(6);
+    for (let index = 1; index <= 5; index += 1) {
+      expect(ctx.adapter.sent[index]).toBe(formatParserError(COMMAND_FORMAT_MESSAGE));
+    }
+
+    // Balasan salah format ke-6 → pesan batas dikirim sekali, bukan error format.
+    await stableTick(ctx, '{"search_vault":{"query":"tes"}}', 'a6');
+    expect(ctx.transport.calls).toHaveLength(0);
+    expect(ctx.adapter.sent).toHaveLength(7);
+    expect(ctx.adapter.sent[6]).toBe(formatParserError(COMMAND_LIMIT_MESSAGE));
+
+    // Ke-7 untuk pesan pengguna yang sama → tidak dibalas lagi.
+    await stableTick(ctx, '{"search_vault":{"query":"tes"}}', 'a7');
+    expect(ctx.adapter.sent).toHaveLength(7);
+
+    // Pengguna mengirim pesan baru → hitungan reset.
+    ctx.adapter.userMessages += 1;
+    await stableTick(ctx, '{"search_vault":{"query":"tes"}}', 'a8');
+    expect(ctx.adapter.sent).toHaveLength(8);
+    expect(ctx.adapter.sent[7]).toBe(formatParserError(COMMAND_FORMAT_MESSAGE));
+  });
+
+  it('error parser dan perintah berhasil berbagi kuota 5 per pesan pengguna', async () => {
+    const ctx = setup();
+    await activate(ctx);
+
+    await stableTick(ctx, '{"search_vault":{"query":"tes"}}', 'a1');
+    await runCommand(ctx, 'a2', READ_STACK, { ok: true, text: 'satu' });
+    await stableTick(ctx, '{"search_vault":{"query":"tes"}}', 'a3');
+    await runCommand(ctx, 'a4', READ_STACK, { ok: true, text: 'dua' });
+    await stableTick(ctx, '{"search_vault":{"query":"tes"}}', 'a5');
+    expect(ctx.transport.calls).toHaveLength(2);
+    expect(ctx.adapter.sent).toHaveLength(6);
+
+    await runCommand(ctx, 'a6', READ_STACK, { ok: true, text: 'tidak jalan' });
+    expect(ctx.transport.calls).toHaveLength(2);
+    expect(ctx.adapter.sent).toHaveLength(7);
+    expect(ctx.adapter.sent[6]).toBe(
+      formatResult('read_context', false, COMMAND_LIMIT_MESSAGE),
+    );
+  });
+
   it('Stop mengabaikan hasil panggilan yang masih berjalan dan menghentikan loop', async () => {
     const ctx = setup();
     await activate(ctx);

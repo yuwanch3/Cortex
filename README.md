@@ -48,6 +48,7 @@ cortex/
 ├── docs/
 │   ├── decisions.md
 │   └── claude-*.html           # potongan HTML asli claude.ai untuk selector
+├── CHANGELOG.md                # ringkasan perubahan tiap versi
 ├── RANCANGAN-cortex.md
 └── README.md
 ```
@@ -211,7 +212,7 @@ Aturan loop:
 - Blok perintah adalah blok kode yang isinya tepat satu objek JSON dengan `command` string. Instruksi awal memuat contoh persis ketiga perintah (`{"command":"search_vault","query":"..."}`, `{"command":"read_context","id":"..."}`, `{"command":"save_memory","title":"...","content":"...","project":"..."}`). Jika ada lebih dari satu perintah dalam satu balasan, tidak ada yang dijalankan dan extension mengirim error `[CORTEX RESULT: parser, error]`.
 - Blok berlabel `cortex` yang bukan perintah valid, JSON dengan `command` bukan string, atau JSON yang memakai nama perintah (`search_vault`, `read_context`, `save_memory`) sebagai key di level atas tidak dieksekusi; extension mengirim `[CORTEX RESULT: parser, error]` berisi format yang benar dan contoh ketiga perintah. Blok lain yang tidak berlabel `cortex` diabaikan. Jika ada satu perintah valid sekaligus blok rusak, tidak ada yang dijalankan dan error format dikirim.
 - Perintah hanya `search_vault`, `read_context`, dan `save_memory`; parameter divalidasi di extension dan daemon. Error dari parser atau daemon dikirim balik ke chat sebagai `[CORTEX RESULT: <cmd>, error]` satu baris.
-- Satu perintah dijalankan sekali per percakapan + giliran + isi. Maksimal 5 perintah berturut-turut per pesan pengguna; perintah berikutnya dijawab error batas tanpa dieksekusi sampai pengguna mengirim pesan baru.
+- Satu perintah dijalankan sekali per percakapan + giliran + isi. Maksimal 5 perintah berturut-turut per pesan pengguna, termasuk balasan salah format (error parser) yang dikirim balik ke AI; setelah kuota habis, balasan berikutnya dijawab sekali dengan error batas tanpa dieksekusi sampai pengguna mengirim pesan baru.
 - **Stop** membatalkan hasil operasi yang masih berjalan; hasil yang terlambat tidak diketik ke chat.
 - Jika gagal mengetik atau mengirim ke chat, panel menampilkan error dan teks untuk disalin manual.
 - Scope dikirim di setiap panggilan dan tetap ditegakkan daemon. `save_memory` selalu masuk Inbox dan baru bisa dibaca AI setelah `cortex approve`.
@@ -261,6 +262,22 @@ Setiap push dan pull request menjalankan GitHub Actions ([.github/workflows/ci.y
 
 - Job Rust di `ubuntu-latest` dan `windows-latest`: `cargo fmt --all -- --check` (Linux), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, dan `cargo build --workspace --release`. Binary `cortex` hasil build release diunggah sebagai artifact workflow.
 - Job `extension` di `ubuntu-latest` dengan Node 22: `npm ci`, `npm run typecheck`, `npm test`, `npm run build`, lalu folder `.output/chrome-mv3` diunggah sebagai artifact `cortex-extension-chrome-mv3`.
+- Job `release` hanya berjalan saat tag `v*` di-push; setelah job Rust dan extension sukses, CI membuat GitHub Release dengan aset build.
+
+## Rilis
+
+Hasil build setiap versi tersedia di tab [Releases](https://github.com/yuwanch3/Cortex/releases). Untuk tag `vX.Y.Z`, aset yang diunggah:
+
+- `cortex-linux-x86_64` — binary CLI Linux.
+- `cortex-windows-x86_64.exe` — binary CLI Windows.
+- `cortex-extension-chrome-mv3.zip` — folder extension siap ekstrak lalu **Load unpacked** di `chrome://extensions`.
+
+Rilis dibuat otomatis oleh CI saat tag annotated `vX.Y.Z` di-push ke `main`. Pesan tag menjadi keterangan rilis, dan ringkasan perubahan per versi dicatat di [CHANGELOG.md](CHANGELOG.md):
+
+```powershell
+git tag -a v0.1.0 -m "Ringkasan singkat perubahan versi ini."
+git push origin v0.1.0
+```
 
 ## Tahapan
 

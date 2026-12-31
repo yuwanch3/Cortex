@@ -282,7 +282,7 @@ Aturan loop:
 - Baca hanya balasan AI **terakhir**, setelah selesai digenerate. Pesan pengguna diabaikan.
 - Blok berlabel `cortex` yang bukan perintah valid, atau JSON yang memakai nama perintah sebagai key, tidak dieksekusi; extension mengirim error format berisi contoh yang benar ke AI.
 - Satu blok perintah dijalankan sekali saja (kunci: percakapan + giliran + isi).
-- Maksimal 5 perintah berturut-turut per pesan pengguna.
+- Maksimal 5 perintah berturut-turut per pesan pengguna; error parser (balasan salah format) ikut dihitung dan memakai pesan batas yang sama.
 - Selalu ada tombol **Stop**.
 - Jika adapter gagal menemukan elemen, tampilkan pesan jelas dan sediakan "salin ke clipboard".
 - Teks panjang harus dicek utuh. Sebagian editor hanya menampilkan sebagian isi blok kode di halaman.

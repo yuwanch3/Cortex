@@ -175,7 +175,9 @@ export class VaultLoop {
     if (parsed.kind === 'error') {
       const key = `${keyBase}error:${parsed.message}`;
       if (this.executedKeys.has(key)) return;
+      if (this.limitReached(key, 'parser')) return;
       this.executedKeys.add(key);
+      this.commandCount += 1;
       this.startBackgroundTask((session) =>
         this.deliver(formatParserError(parsed.message), session),
       );
@@ -185,20 +187,7 @@ export class VaultLoop {
     const command = parsed.command;
     const key = `${keyBase}${commandKey(command)}`;
     if (this.executedKeys.has(key)) return;
-
-    if (this.commandCount >= this.maxCommands) {
-      if (this.limitNotified) {
-        // Tetap tandai supaya perintah lama tidak dieksekusi setelah pengguna mengirim pesan baru.
-        this.executedKeys.add(key);
-        return;
-      }
-      this.limitNotified = true;
-      this.executedKeys.add(key);
-      this.startBackgroundTask((session) =>
-        this.deliver(formatResult(command.command, false, COMMAND_LIMIT_MESSAGE), session),
-      );
-      return;
-    }
+    if (this.limitReached(key, command.command)) return;
 
     this.executedKeys.add(key);
     this.commandCount += 1;
@@ -209,6 +198,22 @@ export class VaultLoop {
       detail: `Menjalankan ${command.command}...`,
     });
     void this.execute(command, session);
+  }
+
+  /**
+   * Menegakkan batas perintah per pesan pengguna. Saat batas tercapai, perintah
+   * ditandai sudah diproses dan pesan batas dikirim sekali per pesan pengguna.
+   */
+  private limitReached(key: string, command: string): boolean {
+    if (this.commandCount < this.maxCommands) return false;
+    // Tetap tandai supaya perintah lama tidak dieksekusi setelah pengguna mengirim pesan baru.
+    this.executedKeys.add(key);
+    if (this.limitNotified) return true;
+    this.limitNotified = true;
+    this.startBackgroundTask((session) =>
+      this.deliver(formatResult(command, false, COMMAND_LIMIT_MESSAGE), session),
+    );
+    return true;
   }
 
   private startBackgroundTask(task: (session: number) => Promise<boolean>): void {
